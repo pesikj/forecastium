@@ -1,0 +1,44 @@
+{
+  "plan": {
+    "reason": "Compare the historical frequency with current service levels.",
+    "tasks": [
+      {"kind":"history", "query":"How often did March trips exceed a million?", "why":"Establish the base rate."},
+      {"kind":"current", "query":"Check current service disruptions.", "why":"Fewer trains could reduce trips."}
+    ]
+  },
+  "research1": {
+    "findings": [
+      {"claim":"Six of ten comparable March estimates exceed one million.", "excerpt":"Revised March totals exceeded one million in six of the last ten years.", "url":"https://example.org/revised", "published":null}
+    ],
+    "limitations":"These are revised totals."
+  },
+  "research2": {
+    "findings": [
+      {"claim":"Scheduled service is expanding.", "excerpt":"Ten percent more departures are scheduled for March.", "url":"https://example.org/schedule", "published":null}
+    ],
+    "limitations":"Service levels do not guarantee ridership."
+  },
+  "draft": {
+    "prior":0.6, "probability":0.7,
+    "reasons":[{"text":"The historical 60% rate and more trains suggest a modest upward adjustment.", "citations":["research1.1","research2.1"]}],
+    "uncertainty":"The historical series was revised."
+  },
+  "critique":{
+    "review":"Only first releases count. Revisions may systematically move marginal months above the threshold.",
+    "followup":{"kind":"verify","query":"Find the first March releases for those ten years.", "why":"A lower initial count would reduce the base rate."}
+  },
+  "single":{
+    "prior":0.6, "probability":0.65,
+    "reasons":[{"text":"The revised series suggests 60%. More departures justify a small increase.", "citations":["research1.1","research2.1"]}],
+    "uncertainty":"First releases may be lower than revised counts."
+  },
+  "followup":{
+    "findings":[{"claim":"Four of ten initial estimates exceeded a million.", "excerpt":"Four first releases topped one million during the same ten years.", "url":"https://example.org/archive", "published":null}],
+    "limitations":"Only ten observations."
+  },
+  "adaptive":{
+    "prior":0.4, "probability":0.45,
+    "reasons":[{"text":"Four of ten first releases qualified. More departures suggest a small positive adjustment.", "citations":["followup.1","research2.1"]}],
+    "uncertainty":"Weak demand could offset extra trains."
+  }
+}

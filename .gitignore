@@ -1,0 +1,11 @@
+.venv/
+.uv-cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+.env*
+
+.DS_Store
+question.json

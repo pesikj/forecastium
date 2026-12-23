@@ -1,0 +1,94 @@
+"""Local command-line entry point. Run and replay commands emit JSON."""
+
+import argparse
+import asyncio
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+from .journal import Journal
+from .models import Config, Question, Resolution
+from .trace import Trace, render_trace
+
+
+def parser():
+    root = argparse.ArgumentParser(prog="forecastium")
+    root.add_argument("--db", type=Path, default=Path("forecastium.sqlite"))
+    commands = root.add_subparsers(dest="action", required=True)
+    run = commands.add_parser("run", help="Forecast one binary question")
+    run.add_argument("question", type=Path)
+    run.add_argument("--config", type=Path)
+    run.add_argument("--strategy", choices=["paired", "single", "adaptive"], default="paired")
+    run.add_argument("--quiet", action="store_true", help="Hide progress on stderr")
+    commands.add_parser("graph", help="Print the compiled workflow as Mermaid")
+    trace = commands.add_parser("trace", help="Show the recorded execution path")
+    trace.add_argument("id")
+    mode = run.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--responses", type=Path, help="Use recorded JSON responses offline")
+    mode.add_argument("--live", action="store_true", help="Invoke local Codex and Claude Code")
+    replay = commands.add_parser("replay", help="Read the stored trace offline")
+    replay.add_argument("id")
+    resolve = commands.add_parser("resolve", help="Record or correct a resolution")
+    resolve.add_argument("id")
+    resolve.add_argument("outcome", choices=["yes", "no", "ambiguous", "annulled"])
+    resolve.add_argument("--source", required=True)
+    resolve.add_argument("--at", help="ISO timestamp with time zone, defaults to now")
+    commands.add_parser("report", help="Compare scores, coverage and usage")
+    return root
+
+
+def execute(args, journal):
+    if args.action == "report":
+        return journal.report()
+    if args.action == "replay":
+        return journal.read(args.id, trace=True)
+    if args.action == "resolve":
+        when = {"at": args.at} if args.at else {}
+        return journal.resolve(
+            args.id, Resolution(outcome=args.outcome, source=args.source, **when)
+        )
+    from .lab import Lab, Simulation
+
+    question = Question.model_validate_json(args.question.read_bytes())
+    config = Config.model_validate_json(args.config.read_bytes()) if args.config else Config()
+    if args.responses:
+        data = json.loads(args.responses.read_text())
+        if not isinstance(data, dict):
+            raise ValueError("Expected a JSON object of recorded responses")
+        runner = Simulation(data)
+    else:
+        from .agents import LocalAgents
+
+        runner = LocalAgents()
+    return asyncio.run(Lab(journal, runner, question, config, args.strategy).run())
+
+
+def main():
+    args = parser().parse_args()
+    try:
+        if args.action == "graph":
+            from .strategies import build_graph
+
+            print(build_graph().get_graph().draw_mermaid())
+            return 0
+        progress = None
+        if args.action == "run" and not args.quiet:
+            progress = Trace(lambda line: print(line, file=sys.stderr, flush=True))
+        with closing(Journal(args.db, progress)) as journal:
+            if args.action == "trace":
+                print(render_trace(journal.read(args.id, trace=True)))
+                return 0
+            output = execute(args, journal)
+    except (OSError, ValueError, sqlite3.Error) as e:
+        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        return 2
+    print(json.dumps(output, indent=2, ensure_ascii=False))
+    if args.action == "run" and any(r["status"] == "failed" for r in output["results"].values()):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

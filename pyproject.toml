@@ -1,0 +1,13 @@
+[project]
+name = "forecastium"
+version = "0.1.0"
+description = "A local laboratory for comparing forecasting strategies"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=1,<2",
+    "langsmith>=0.4,<1",
+    "pydantic>=2.12,<3",
+]
+
+[tool.ruff]
+line-length = 100
