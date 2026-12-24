@@ -41,7 +41,8 @@ class Trace:
                 "adaptive": "Adaptive forecast",
                 "followup": f"Follow-up research ({role})",
             }.get(task, f"{role.capitalize()} research ({task})")
-            self.labels[task] = f"{name} · {event['backend']}"
+            agent = " ".join(str(event[k]) for k in ("backend", "model", "effort") if event.get(k))
+            self.labels[task] = f"{name} · {agent}"
             overlap = (
                 " · parallel with " + ", ".join(k for k in self.labels if k != task)
                 if len(self.labels) > 1

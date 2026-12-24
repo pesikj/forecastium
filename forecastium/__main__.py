@@ -39,6 +39,18 @@ def parser():
     return root
 
 
+def load_config(path):
+    import yaml
+
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        raise ValueError(f"Invalid YAML in {path}") from e
+    if not isinstance(data, dict):
+        raise ValueError("Expected a YAML mapping of roles in the configuration")  # noqa: TRY004
+    return Config.model_validate(data)
+
+
 def execute(args, journal):
     if args.action == "report":
         return journal.report()
@@ -52,7 +64,7 @@ def execute(args, journal):
     from .lab import Lab, Simulation
 
     question = Question.model_validate_json(args.question.read_bytes())
-    config = Config.model_validate_json(args.config.read_bytes()) if args.config else Config()
+    config = load_config(args.config) if args.config else Config()
     if args.responses:
         data = json.loads(args.responses.read_text())
         if not isinstance(data, dict):

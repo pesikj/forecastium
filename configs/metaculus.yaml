@@ -1,0 +1,26 @@
+# Agent configuration for live Metaculus questions.
+# Keep it unchanged across a pilot cohort so paired comparisons stay comparable.
+planner:
+  backend: claude
+  model: opus
+  effort: high
+history:
+  backend: codex
+  effort: high
+current:
+  backend: claude
+  model: sonnet
+  effort: high
+# A different CLI from the current-conditions researcher, for independent checks.
+verify:
+  backend: codex
+  effort: xhigh
+forecaster:
+  backend: claude
+  model: opus
+  effort: xhigh
+# A different CLI from the forecaster, so the critique is not self-review.
+critic:
+  backend: codex
+  effort: high
+timeout_seconds: 600

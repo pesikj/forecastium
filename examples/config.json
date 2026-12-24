@@ -1,9 +1,0 @@
-{
-  "planner": "codex",
-  "history": "codex",
-  "current": "claude",
-  "verify": "codex",
-  "forecaster": "codex",
-  "critic": "claude",
-  "timeout_seconds": 180
-}

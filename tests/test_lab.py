@@ -32,6 +32,32 @@ class LabTest(unittest.TestCase):
         proc = self.command(*args, status=status)
         return json.loads(proc.stdout if proc.stdout else proc.stderr)
 
+    def test_config_sets_model_and_effort_per_role(self):
+        from pydantic import ValidationError
+
+        from forecastium.__main__ import load_config
+        from forecastium.models import Config
+
+        config = load_config(EXAMPLES / "config.yaml")
+        self.assertEqual(
+            config.current.model_dump(), {"backend": "claude", "model": "haiku", "effort": "high"}
+        )
+        self.assertEqual(
+            config.critic.model_dump(), {"backend": "claude", "model": "opus", "effort": "low"}
+        )
+        self.assertEqual(
+            config.verify.model_dump(), {"backend": "codex", "model": None, "effort": None}
+        )
+        for bad in (
+            {"critic": {"backend": "codex", "effort": "max"}},
+            {"critic": {"backend": "claude", "effort": "minimal"}},
+            {"critic": {"backend": "claude", "model": "--dangerous"}},
+            {"critic": {"backend": "gemini"}},
+            {"critic": {"backend": "claude", "temperature": 1}},
+        ):
+            with self.assertRaises(ValidationError):
+                Config.model_validate(bad)
+
     def test_graph_shows_specialist_routes_without_opening_database(self):
         diagram = self.command("graph").stdout
         self.assertFalse(self.db.exists())
@@ -168,9 +194,13 @@ class LabTest(unittest.TestCase):
         self.assertEqual(self.simulate(status=1)["results"]["single"]["status"], "failed")
 
     def test_unapproved_command_rejected_before_launch(self):
-        path = self.root / "bad.json"
-        path.write_text('{"planner":"python3"}')
+        path = self.root / "bad.yaml"
+        path.write_text("planner: python3\n")
         self.assertIn("planner", self.simulate("--config", path, status=2)["error"])
+        path.write_text("planner: [codex\n")
+        self.assertIn("Invalid YAML", self.simulate("--config", path, status=2)["error"])
+        path.write_text("- codex\n")
+        self.assertIn("mapping", self.simulate("--config", path, status=2)["error"])
 
     def test_strategy_usage_counts_shared_work_once_in_run_and_attributes_extra_work(self):
         self.simulate()

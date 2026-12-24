@@ -39,7 +39,8 @@ def output_schema(model):
     return json.dumps(strip(model.model_json_schema()))
 
 
-def command(backend, schema, directory):
+def command(agent, schema, directory):
+    backend = agent.backend
     web = schema is Research
     response = output_schema(schema)
     if backend == "codex":
@@ -68,6 +69,8 @@ def command(backend, schema, directory):
             "-c",
             'web_search="live"' if web else 'web_search="disabled"',
             *[part for feature in disabled for part in ("--disable", feature)],
+            *(["--model", agent.model] if agent.model else []),
+            *(["-c", f'model_reasoning_effort="{agent.effort}"'] if agent.effort else []),
             "--output-schema",
             str(path),
             "--json",
@@ -87,6 +90,8 @@ def command(backend, schema, directory):
             "--tools",
             tools,
             *(["--allowedTools", tools] if web else []),
+            *(["--model", agent.model] if agent.model else []),
+            *(["--effort", agent.effort] if agent.effort else []),
             "--output-format",
             "stream-json",
             "--verbose",
@@ -211,9 +216,10 @@ class LocalAgents:
     def __init__(self):
         self.versions = {}
 
-    async def invoke(self, task, backend, message, schema, metadata):
+    async def invoke(self, task, agent, message, schema, metadata):
+        backend = agent.backend
         with TemporaryDirectory(prefix="forecastium-") as directory:
-            args = command(backend, schema, Path(directory))
+            args = command(agent, schema, Path(directory))
             executable = shutil.which(backend)
             if not executable:
                 raise ValueError(f"{backend} unavailable on PATH")

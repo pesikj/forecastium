@@ -24,11 +24,11 @@ A question ID can be attempted once per database, including failures. To repeat 
 
 1. Copy [examples/question.json](examples/question.json) to `question.json`. Replace the fictional details with a unique ID, precise yes and no conditions, a public resolution source, the forecast deadline and expected resolution time. Include time zones, missing-data rules and whether revisions count.
 2. Check that the selected local CLIs are available and signed in. Run `codex login status` and `claude auth status` in your terminal. Live operation requires CLI versions supporting the options in [agents.py](forecastium/agents.py).
-3. Review [examples/config.json](examples/config.json). Each role accepts only `codex` or `claude`. The example assigns historical research, verification, planning and forecasting to Codex. Claude Code handles current conditions and critique. You can choose either CLI for every role. Changing the assignment during a paired comparison would confound the experiment.
+3. Review [examples/config.yaml](examples/config.yaml). The configuration is YAML. Each role takes a mapping with a `backend` (`codex` or `claude`), an optional `model` and an optional `effort`. A bare `codex` or `claude`, such as `verify: codex`, is shorthand for that CLI with its default model and effort. Claude Code accepts effort `low`, `medium`, `high`, `xhigh` or `max`, and model aliases such as `haiku`, `sonnet` or `opus` or a full model name. Codex accepts effort `minimal`, `low`, `medium`, `high` or `xhigh`. For example, `current: {backend: claude, model: haiku, effort: high}` runs Haiku at high effort and `critic: {backend: claude, model: opus, effort: low}` runs Opus at low effort. The example assigns historical research, verification, planning and forecasting to Codex. Claude Code handles current conditions and critique. [configs/metaculus.yaml](configs/metaculus.yaml) is a configuration for live Metaculus questions. You can choose any CLI, model and effort for every role. The journal and trace record each role's model and effort. Changing the assignment during a paired comparison would confound the experiment.
 4. Start a live run explicitly. The question and supporting material will be passed to the configured CLIs. Use public information and keep credentials out of inputs.
 
 ```sh
-uv run --frozen python -m forecastium --db live.sqlite run question.json --config examples/config.json --strategy paired --live
+uv run --frozen python -m forecastium --db live.sqlite run question.json --config configs/metaculus.yaml --strategy paired --live
 ```
 
 The output includes each probability, reasons, source excerpts, uncertainty and stop reason. Use the actual question ID, resolution time and official source in place of the placeholders below.
