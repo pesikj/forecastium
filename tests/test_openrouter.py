@@ -1,8 +1,13 @@
 """OpenRouter backend: key loading, payloads and HTTP handling without the network."""
 
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import httpx
 
 
 class KeyLoading(unittest.TestCase):
@@ -159,3 +164,88 @@ class Payload(unittest.TestCase):
             malformed = self.assertRaisesRegex(ValueError, "^Malformed openrouter response$")
             with self.subTest(data=data), malformed:
                 parse_response(data, False, {})
+
+
+PLAN = {"reason": "r", "tasks": []}
+
+
+class Calls(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.requests = []
+        self.reply = httpx.Response(200, json=response(json.dumps(PLAN)))
+
+    def handler(self, request):
+        self.requests.append(request)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+    def agent(self):
+        from forecastium.models import Agent
+
+        return Agent(backend="openrouter", model="m")
+
+    async def run_local(self, meta):
+        from forecastium.agents import LocalAgents
+        from forecastium.models import Plan
+
+        runner = LocalAgents(openrouter_transport=httpx.MockTransport(self.handler))
+        with patch.dict(os.environ, OPENROUTER_API_KEY="sk-secret"):
+            return await runner.invoke("plan", self.agent(), "assignment", Plan, meta)
+
+    async def test_request_headers_and_metadata(self):
+        meta = {}
+        self.assertEqual(await self.run_local(meta), PLAN)
+        request = self.requests[0]
+        self.assertEqual(str(request.url), "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(request.headers["Authorization"], "Bearer sk-secret")
+        self.assertEqual(request.headers["X-OpenRouter-Title"], "Forecastium")
+        self.assertEqual(json.loads(request.content)["model"], "m")
+        self.assertEqual(meta["version"], "openrouter-api")
+        self.assertIs(meta["launched"], True)
+        self.assertNotIn("sk-secret", json.dumps(meta))
+
+    async def test_status_errors_are_mapped(self):
+        expected = {
+            401: "OpenRouter authentication required",
+            402: "OpenRouter credits exhausted",
+            429: "OpenRouter rate limit",
+            500: "OpenRouter request failed (500)",
+        }
+        for status, message in expected.items():
+            with self.subTest(status=status):
+                body = {"error": {"code": status, "message": "sk-secret leaked"}}
+                self.reply = httpx.Response(status, json=body)
+                meta = {}
+                with self.assertRaises(ValueError) as err:
+                    await self.run_local(meta)
+                self.assertEqual(str(err.exception), message)
+                self.assertNotIn("sk-secret", str(err.exception) + json.dumps(meta))
+
+    async def test_network_error_is_mapped(self):
+        self.reply = httpx.ConnectError("boom")
+        with self.assertRaisesRegex(ValueError, "^OpenRouter network failure$"):
+            await self.run_local({})
+
+    async def test_missing_key_sends_nothing(self):
+        from forecastium import openrouter
+        from forecastium.models import Plan
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.assertRaisesRegex(ValueError, "^OPENROUTER_API_KEY not set$"),
+        ):
+            await openrouter.invoke(
+                self.agent(),
+                "assignment",
+                Plan,
+                {},
+                transport=httpx.MockTransport(self.handler),
+                environ={},
+                env_path=Path(tmp) / ".env",
+            )
+        self.assertEqual(self.requests, [])
+
+    async def test_openrouter_needs_no_cli(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, PATH=tmp):
+            self.assertEqual(await self.run_local({}), PLAN)

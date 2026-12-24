@@ -6,10 +6,18 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import httpx
+
 from .agents import output_schema, tool_event
 from .models import Research
 
 KEY = "OPENROUTER_API_KEY"
+URL = "https://openrouter.ai/api/v1/chat/completions"
+STATUS = {
+    401: "OpenRouter authentication required",
+    402: "OpenRouter credits exhausted",
+    429: "OpenRouter rate limit",
+}
 
 
 def read_env_file(path):
@@ -112,3 +120,30 @@ def parse_response(data, web, meta):
             if isinstance(url, str) and normalize(url) not in sources:
                 raise ValueError("Finding not among OpenRouter search results")
     return answer
+
+
+async def invoke(
+    agent, message, schema, metadata, *, transport=None, environ=os.environ, env_path=Path(".env")
+):
+    key = api_key(environ, env_path)
+    body = request_body(agent, schema, message)
+    headers = {"Authorization": f"Bearer {key}", "X-OpenRouter-Title": "Forecastium"}
+    metadata.update(version="openrouter-api", exit_code=None, launched=True)
+    # The executor's deadline bounds the call, so the client sets no timeout of its own.
+    async with httpx.AsyncClient(transport=transport, timeout=None) as client:
+        try:
+            reply = await client.post(URL, json=body, headers=headers)
+        except httpx.HTTPError as e:
+            raise ValueError("OpenRouter network failure") from e
+    if reply.status_code != 200:
+        # Never echo the body: it can repeat request details.
+        raise ValueError(
+            STATUS.get(reply.status_code, f"OpenRouter request failed ({reply.status_code})")
+        )
+    try:
+        data = reply.json()
+    except ValueError as e:
+        raise ValueError("Malformed openrouter response") from e
+    if not isinstance(data, dict):
+        raise ValueError("Malformed openrouter response")  # noqa: TRY004
+    return parse_response(data, schema is Research, metadata)
