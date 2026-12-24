@@ -17,4 +17,9 @@ critic:
   backend: claude
   model: opus
   effort: low
+# OpenRouter example: needs OPENROUTER_API_KEY in .env.
+# critic:
+#   backend: openrouter
+#   model: mistralai/magistral-medium-2506
+#   effort: high
 timeout_seconds: 180

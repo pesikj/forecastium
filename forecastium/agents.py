@@ -213,11 +213,19 @@ def parse_events(backend, raw, web, meta):
 class LocalAgents:
     mode = "live"
 
-    def __init__(self):
+    def __init__(self, openrouter_transport=None):
         self.versions = {}
+        self.openrouter_transport = openrouter_transport
 
     async def invoke(self, task, agent, message, schema, metadata):
         backend = agent.backend
+        if backend == "openrouter":
+            # Imported here because openrouter.py reuses this module's schema and tool helpers.
+            from . import openrouter
+
+            return await openrouter.invoke(
+                agent, message, schema, metadata, transport=self.openrouter_transport
+            )
         with TemporaryDirectory(prefix="forecastium-") as directory:
             args = command(agent, schema, Path(directory))
             executable = shutil.which(backend)
