@@ -1,9 +1,0 @@
-{
-  "planner": {"backend": "claude", "model": "opus", "effort": "high"},
-  "history": {"backend": "codex", "effort": "high"},
-  "current": {"backend": "claude", "model": "sonnet", "effort": "high"},
-  "verify": {"backend": "codex", "effort": "xhigh"},
-  "forecaster": {"backend": "claude", "model": "opus", "effort": "xhigh"},
-  "critic": {"backend": "codex", "effort": "high"},
-  "timeout_seconds": 600
-}

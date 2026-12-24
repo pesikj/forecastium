@@ -35,9 +35,10 @@ class LabTest(unittest.TestCase):
     def test_config_sets_model_and_effort_per_role(self):
         from pydantic import ValidationError
 
+        from forecastium.__main__ import load_config
         from forecastium.models import Config
 
-        config = Config.model_validate_json((EXAMPLES / "config.json").read_bytes())
+        config = load_config(EXAMPLES / "config.yaml")
         self.assertEqual(
             config.current.model_dump(), {"backend": "claude", "model": "haiku", "effort": "high"}
         )
@@ -193,9 +194,13 @@ class LabTest(unittest.TestCase):
         self.assertEqual(self.simulate(status=1)["results"]["single"]["status"], "failed")
 
     def test_unapproved_command_rejected_before_launch(self):
-        path = self.root / "bad.json"
-        path.write_text('{"planner":"python3"}')
+        path = self.root / "bad.yaml"
+        path.write_text("planner: python3\n")
         self.assertIn("planner", self.simulate("--config", path, status=2)["error"])
+        path.write_text("planner: [codex\n")
+        self.assertIn("Invalid YAML", self.simulate("--config", path, status=2)["error"])
+        path.write_text("- codex\n")
+        self.assertIn("mapping", self.simulate("--config", path, status=2)["error"])
 
     def test_strategy_usage_counts_shared_work_once_in_run_and_attributes_extra_work(self):
         self.simulate()
