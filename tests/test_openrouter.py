@@ -249,3 +249,27 @@ class Calls(unittest.IsolatedAsyncioTestCase):
     async def test_openrouter_needs_no_cli(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, PATH=tmp):
             self.assertEqual(await self.run_local({}), PLAN)
+
+
+class OddResearch(unittest.TestCase):
+    def test_odd_research_shapes_fail_cleanly(self):
+        from forecastium.openrouter import parse_response
+
+        good = cite("https://abs.gov.au/census")
+        cases = (
+            ({"findings": 5, "limitations": "l"}, [good], "^Malformed openrouter response$"),
+            (
+                {"findings": [FINDING], "limitations": "l"},
+                [{"type": "url_citation", "url_citation": {"url": 5}}],
+                "^Malformed openrouter response$",
+            ),
+            (
+                {"findings": [dict(FINDING, url="http://[x")], "limitations": "l"},
+                [good],
+                "^Finding not among OpenRouter search results$",
+            ),
+        )
+        for answer, annotations, message in cases:
+            data = response(json.dumps(answer), annotations)
+            with self.subTest(answer=answer), self.assertRaisesRegex(ValueError, message):
+                parse_response(data, True, {})

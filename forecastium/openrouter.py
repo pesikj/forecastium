@@ -72,6 +72,13 @@ def normalize(url):
     return f"{parts.scheme.lower()}://{(parts.hostname or '').lower()}{parts.path.rstrip('/')}"
 
 
+def safe_normalize(url):
+    try:
+        return normalize(url)
+    except ValueError:
+        return None
+
+
 def unfence(text):
     text = text.strip()
     if text.startswith("```"):
@@ -110,14 +117,20 @@ def parse_response(data, web, meta):
         ]
     except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as e:
         raise ValueError("Malformed openrouter response") from e
-    if not isinstance(answer, dict):
-        raise ValueError("Malformed openrouter response")  # noqa: TRY004
+    findings = answer.get("findings") if isinstance(answer, dict) else None
+    # Anything else escaping here would abort the whole run instead of this assignment.
+    if (
+        not isinstance(answer, dict)
+        or not all(isinstance(url, str) for url in cited)
+        or (web and not isinstance(findings or [], list))
+    ):
+        raise ValueError("Malformed openrouter response")
     meta["tools"] = [tool_event("web", url) for url in cited] if web else []
     if web:
-        sources = {normalize(url) for url in cited}
-        for finding in answer.get("findings") or []:
+        sources = {cited_url for url in cited if (cited_url := safe_normalize(url))}
+        for finding in findings or []:
             url = finding.get("url") if isinstance(finding, dict) else None
-            if isinstance(url, str) and normalize(url) not in sources:
+            if isinstance(url, str) and safe_normalize(url) not in sources:
                 raise ValueError("Finding not among OpenRouter search results")
     return answer
 
