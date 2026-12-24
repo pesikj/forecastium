@@ -24,19 +24,47 @@ def now():
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Probability = Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)]
 Backend = Literal["codex", "claude"]
+# Reasoning effort levels each CLI accepts.
+EFFORTS = {
+    "codex": ("minimal", "low", "medium", "high", "xhigh"),
+    "claude": ("low", "medium", "high", "xhigh", "max"),
+}
 
 
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class Agent(Record):
+    """Which CLI handles a role, optionally with a model and effort. Omitted means CLI default."""
+
+    backend: Backend
+    model: Text | None = None
+    effort: Text | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def shorthand(cls, value):
+        # A bare backend name such as "codex" keeps the CLI's default model and effort.
+        return {"backend": value} if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def check_effort(self):
+        allowed = EFFORTS[self.backend]
+        if self.effort is not None and self.effort not in allowed:
+            raise ValueError(f"{self.backend} effort must be one of: {', '.join(allowed)}")
+        if self.model is not None and (self.model.startswith("-") or not self.model.isprintable()):
+            raise ValueError("Invalid model name")
+        return self
+
+
 class Config(Record):
-    planner: Backend = "codex"
-    history: Backend = "codex"
-    current: Backend = "claude"
-    verify: Backend = "codex"
-    forecaster: Backend = "codex"
-    critic: Backend = "claude"
+    planner: Agent = Agent(backend="codex")
+    history: Agent = Agent(backend="codex")
+    current: Agent = Agent(backend="claude")
+    verify: Agent = Agent(backend="codex")
+    forecaster: Agent = Agent(backend="codex")
+    critic: Agent = Agent(backend="claude")
     timeout_seconds: float = Field(default=180, gt=0, allow_inf_nan=False)
 
 

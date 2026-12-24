@@ -1,9 +1,9 @@
 {
-  "planner": "codex",
-  "history": "codex",
-  "current": "claude",
+  "planner": {"backend": "codex", "effort": "medium"},
+  "history": {"backend": "codex"},
+  "current": {"backend": "claude", "model": "haiku", "effort": "high"},
   "verify": "codex",
-  "forecaster": "codex",
-  "critic": "claude",
+  "forecaster": {"backend": "codex", "effort": "high"},
+  "critic": {"backend": "claude", "model": "opus", "effort": "low"},
   "timeout_seconds": 180
 }

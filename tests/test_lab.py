@@ -32,6 +32,31 @@ class LabTest(unittest.TestCase):
         proc = self.command(*args, status=status)
         return json.loads(proc.stdout if proc.stdout else proc.stderr)
 
+    def test_config_sets_model_and_effort_per_role(self):
+        from pydantic import ValidationError
+
+        from forecastium.models import Config
+
+        config = Config.model_validate_json((EXAMPLES / "config.json").read_bytes())
+        self.assertEqual(
+            config.current.model_dump(), {"backend": "claude", "model": "haiku", "effort": "high"}
+        )
+        self.assertEqual(
+            config.critic.model_dump(), {"backend": "claude", "model": "opus", "effort": "low"}
+        )
+        self.assertEqual(
+            config.verify.model_dump(), {"backend": "codex", "model": None, "effort": None}
+        )
+        for bad in (
+            {"critic": {"backend": "codex", "effort": "max"}},
+            {"critic": {"backend": "claude", "effort": "minimal"}},
+            {"critic": {"backend": "claude", "model": "--dangerous"}},
+            {"critic": {"backend": "gemini"}},
+            {"critic": {"backend": "claude", "temperature": 1}},
+        ):
+            with self.assertRaises(ValidationError):
+                Config.model_validate(bad)
+
     def test_graph_shows_specialist_routes_without_opening_database(self):
         diagram = self.command("graph").stdout
         self.assertFalse(self.db.exists())

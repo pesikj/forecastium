@@ -42,7 +42,7 @@ class Simulation:
     def __init__(self, responses):
         self.responses = responses
 
-    async def invoke(self, task, backend, message, schema, metadata):
+    async def invoke(self, task, agent, message, schema, metadata):
         if task not in self.responses:
             raise ValueError(f"No recorded response for {task}")
         return self.responses[task]
@@ -63,7 +63,7 @@ class AgentExecutor:
         timeout = min(state.config.timeout_seconds, remaining)
         if timeout <= 0:
             raise Stop("Forecast deadline passed")
-        backend = getattr(state.config, role)
+        agent = getattr(state.config, role)
         message = prompt(question, schema, context)
         self.journal.event(
             question.id,
@@ -71,14 +71,16 @@ class AgentExecutor:
             task=task,
             parent=parent,
             role=role,
-            backend=backend,
+            backend=agent.backend,
+            model=agent.model,
+            effort=agent.effort,
             prompt=message,
         )
         start = monotonic()
         meta = {"usage": None}
         try:
             async with asyncio.timeout(timeout):
-                raw = await self.runner.invoke(task, backend, message, schema, meta)
+                raw = await self.runner.invoke(task, agent, message, schema, meta)
             if now() >= question.deadline:
                 raise ValueError("Forecast deadline passed")
             result = schema.model_validate(raw)

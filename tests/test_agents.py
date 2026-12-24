@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from forecastium.journal import Journal
 from forecastium.lab import Lab, Simulation
-from forecastium.models import Config, Plan, Question, Research
+from forecastium.models import Agent, Config, Plan, Question, Research
 from tests.test_lab import EXAMPLES
 
 
@@ -60,7 +60,9 @@ emit({'type':'turn.completed','usage':{'input_tokens':7}})
 """,
         )
         meta = {}
-        result = await self.runner.invoke("research1", "codex", "assignment", Research, meta)
+        result = await self.runner.invoke(
+            "research1", Agent(backend="codex"), "assignment", Research, meta
+        )
         self.assertEqual(result["limitations"], "No archive")
         self.assertEqual(meta["usage"]["input_tokens"], 7)
         self.assertEqual(meta["tools"][0]["query"], "first release")
@@ -79,7 +81,7 @@ emit({'type':'result','is_error':False,'structured_output':{'reason':'clarify','
 """,
         )
         meta = {}
-        answer = await self.runner.invoke("plan", "claude", "assignment", Plan, meta)
+        answer = await self.runner.invoke("plan", Agent(backend="claude"), "assignment", Plan, meta)
         self.assertEqual(answer["reason"], "clarify")
         self.assertNotIn("private", json.dumps(meta))
         self.assertEqual(meta["usage"]["total_cost_usd"], 0.02)
@@ -94,7 +96,7 @@ emit({'type':'result','result':'{"findings":[], "limitations":"nothing"}','is_er
 """,
         )
         meta = {}
-        await self.runner.invoke("research2", "claude", "assignment", Research, meta)
+        await self.runner.invoke("research2", Agent(backend="claude"), "assignment", Research, meta)
         self.assertEqual(meta["tools"][0]["query"], "sample")
 
     async def test_reject_unauthorized_tool_and_unsourced_finding(self):
@@ -106,7 +108,7 @@ emit({'type':'item.completed','item':{'type':'agent_message','text':'{}'}})
 """,
         )
         with self.assertRaisesRegex(ValueError, "tool"):
-            await self.runner.invoke("plan", "codex", "assignment", Plan, {})
+            await self.runner.invoke("plan", Agent(backend="codex"), "assignment", Plan, {})
         self.install(
             "claude",
             """
@@ -114,13 +116,46 @@ emit({'type':'result','structured_output':{'findings':[{'claim':'fabricated'}]},
 """,
         )
         with self.assertRaisesRegex(ValueError, "web"):
-            await self.runner.invoke("research2", "claude", "assignment", Research, {})
+            await self.runner.invoke(
+                "research2", Agent(backend="claude"), "assignment", Research, {}
+            )
+
+    async def test_model_and_effort_reach_each_cli(self):
+        self.install(
+            "codex",
+            """
+assert args[args.index('--model')+1]=='gpt-test'
+assert 'model_reasoning_effort="xhigh"' in args
+emit({'type':'item.completed','item':{'type':'agent_message','text':'{"reason":"r","tasks":[]}'}})
+emit({'type':'turn.completed'})
+""",
+        )
+        agent = Agent(backend="codex", model="gpt-test", effort="xhigh")
+        await self.runner.invoke("plan", agent, "assignment", Plan, {})
+        self.install(
+            "claude",
+            """
+assert args[args.index('--model')+1]=='haiku'
+assert args[args.index('--effort')+1]=='high'
+emit({'type':'result','is_error':False,'structured_output':{'reason':'r','tasks':[]}})
+""",
+        )
+        agent = Agent(backend="claude", model="haiku", effort="high")
+        await self.runner.invoke("plan", agent, "assignment", Plan, {})
+        self.install(
+            "claude",
+            """
+assert '--model' not in args and '--effort' not in args
+emit({'type':'result','is_error':False,'structured_output':{'reason':'r','tasks':[]}})
+""",
+        )
+        await self.runner.invoke("plan", Agent(backend="claude"), "assignment", Plan, {})
 
     async def test_failed_process_does_not_store_raw_diagnostics(self):
         self.install("codex", "print('secret',file=sys.stderr)\nsys.exit(1)")
         meta = {}
         with self.assertRaises(ValueError) as err:
-            await self.runner.invoke("plan", "codex", "assignment", Plan, meta)
+            await self.runner.invoke("plan", Agent(backend="codex"), "assignment", Plan, meta)
         self.assertEqual(meta["exit_code"], 1)
         self.assertNotIn("secret", str(err.exception) + json.dumps(meta))
 
@@ -128,7 +163,9 @@ emit({'type':'result','structured_output':{'findings':[{'claim':'fabricated'}]},
         pid = self.root / "pid"
         self.install("claude", f"open({str(pid)!r},'w').write(str(os.getpid()))\ntime.sleep(10)")
         with self.assertRaises(TimeoutError):
-            await asyncio.wait_for(self.runner.invoke("plan", "claude", "assignment", Plan, {}), 1)
+            await asyncio.wait_for(
+                self.runner.invoke("plan", Agent(backend="claude"), "assignment", Plan, {}), 1
+            )
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pid.read_text()), 0)
 
