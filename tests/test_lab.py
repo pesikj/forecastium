@@ -58,6 +58,24 @@ class LabTest(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 Config.model_validate(bad)
 
+    def test_openrouter_config_requires_model(self):
+        from pydantic import ValidationError
+
+        from forecastium.models import Agent, Config
+
+        agent = Agent(backend="openrouter", model="mistralai/magistral-medium-2506", effort="none")
+        self.assertEqual(agent.effort, "none")
+        Config.model_validate(
+            {"critic": {"backend": "openrouter", "model": "mistralai/mistral-small"}}
+        )
+        for bad in (
+            {"backend": "openrouter"},
+            "openrouter",
+            {"backend": "openrouter", "model": "m", "effort": "extreme"},
+        ):
+            with self.assertRaises(ValidationError):
+                Config.model_validate({"critic": bad})
+
     def test_graph_shows_specialist_routes_without_opening_database(self):
         diagram = self.command("graph").stdout
         self.assertFalse(self.db.exists())

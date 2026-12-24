@@ -23,11 +23,12 @@ def now():
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Probability = Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)]
-Backend = Literal["codex", "claude"]
-# Reasoning effort levels each CLI accepts.
+Backend = Literal["codex", "claude", "openrouter"]
+# Reasoning effort levels each backend accepts.
 EFFORTS = {
     "codex": ("minimal", "low", "medium", "high", "xhigh"),
     "claude": ("low", "medium", "high", "xhigh", "max"),
+    "openrouter": ("none", "minimal", "low", "medium", "high", "xhigh", "max"),
 }
 
 
@@ -36,7 +37,10 @@ class Record(BaseModel):
 
 
 class Agent(Record):
-    """Which CLI handles a role, optionally with a model and effort. Omitted means CLI default."""
+    """Which backend handles a role, with an optional model and effort.
+
+    Omitted values mean the CLI default. OpenRouter has no default model, so it requires one.
+    """
 
     backend: Backend
     model: Text | None = None
@@ -50,6 +54,8 @@ class Agent(Record):
 
     @model_validator(mode="after")
     def check_effort(self):
+        if self.backend == "openrouter" and self.model is None:
+            raise ValueError("openrouter requires a model")
         allowed = EFFORTS[self.backend]
         if self.effort is not None and self.effort not in allowed:
             raise ValueError(f"{self.backend} effort must be one of: {', '.join(allowed)}")
