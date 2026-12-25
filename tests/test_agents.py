@@ -260,6 +260,76 @@ class Telemetry(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete"):
             parse_events("codex", raw, False, {})
 
+    def codex_stream(self, *items):
+        events = [{"type": "thread.started"}, {"type": "turn.started"}]
+        events += [{"type": kind, "item": item} for kind, item in items]
+        events.append({"type": "turn.completed", "usage": {"input_tokens": 7}})
+        return "\n".join(json.dumps(event) for event in events).encode()
+
+    def test_codex_179_search_inside_exec_tool_call(self):
+        from forecastium.agents import parse_events
+
+        final = {"findings": [{"url": "https://www.abs.gov.au/x"}], "limitations": "none"}
+        call = {"id": "item_1", "type": "tool_call", "tool": "exec"}
+        search = {
+            "id": "item_2",
+            "type": "web_search",
+            "call_id": "exec-1",
+            "query": "site:abs.gov.au 2021 census no religion",
+        }
+        stream = self.codex_stream(
+            (
+                "item.completed",
+                {"type": "agent_message", "text": "Checking", "phase": "commentary"},
+            ),
+            ("item.started", call),
+            ("item.started", {**search, "query": ""}),
+            ("item.completed", search),
+            ("item.completed", call),
+            (
+                "item.completed",
+                {"type": "agent_message", "text": json.dumps(final), "phase": "final_answer"},
+            ),
+        )
+        meta = {}
+        self.assertEqual(parse_events("codex", stream, True, meta), final)
+        self.assertEqual(
+            meta["tools"],
+            [{"tool": "web_search", "query": "site:abs.gov.au 2021 census no religion"}],
+        )
+
+    def test_codex_exec_tool_call_rejected_without_web_research(self):
+        from forecastium.agents import parse_events
+
+        stream = self.codex_stream(
+            ("item.started", {"type": "tool_call", "tool": "exec"}),
+            ("item.completed", {"type": "agent_message", "text": "{}"}),
+        )
+        with self.assertRaisesRegex(ValueError, "Unexpected Codex"):
+            parse_events("codex", stream, False, {})
+
+    def test_codex_other_tool_call_rejected_during_research(self):
+        from forecastium.agents import parse_events
+
+        stream = self.codex_stream(
+            ("item.started", {"type": "tool_call", "tool": "apply_patch"}),
+            ("item.completed", {"type": "agent_message", "text": "{}"}),
+        )
+        with self.assertRaisesRegex(ValueError, "Unexpected Codex"):
+            parse_events("codex", stream, True, {})
+
+    def test_codex_final_answer_wins_over_later_commentary(self):
+        from forecastium.agents import parse_events
+
+        stream = self.codex_stream(
+            (
+                "item.completed",
+                {"type": "agent_message", "text": '{"a": 1}', "phase": "final_answer"},
+            ),
+            ("item.completed", {"type": "agent_message", "text": "Done.", "phase": "commentary"}),
+        )
+        self.assertEqual(parse_events("codex", stream, False, {}), {"a": 1})
+
     def test_empty_or_malformed_cli_data_fails_safely(self):
         from forecastium.agents import parse_events
 

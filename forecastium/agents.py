@@ -158,6 +158,7 @@ def parse_events(backend, raw, web, meta):
     completed = False
     tools = meta["tools"] = []
     answer = None
+    final = False
     for line in raw.splitlines():
         if not line.strip():
             continue
@@ -176,8 +177,14 @@ def parse_events(backend, raw, web, meta):
                     if kind == "item.completed":
                         tools.append(tool_event(name, item.get("query")))
                 elif name == "agent_message":
-                    if kind == "item.completed":
+                    # Codex 0.179+ tags progress notes "commentary"; keep the final answer.
+                    if kind == "item.completed" and not final:
                         answer = item["text"]
+                        final = item.get("phase") == "final_answer"
+                elif name == "tool_call" and web and item.get("tool") == "exec":
+                    # Codex 0.179+ wraps each web search in an "exec" tool call; the
+                    # search itself arrives as its own web_search item.
+                    pass
                 elif name not in ("reasoning", "todo_list"):
                     raise ValueError("Unexpected Codex tool or item")
         elif kind == "system" and event.get("subtype") == "init":
