@@ -15,7 +15,7 @@ from tests.support import Simulation, post, responses
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
-class LabTest(unittest.TestCase):
+class CliHarness(unittest.TestCase):
     """Run the CLI in-process with Metaculus and the agents replaced by test doubles."""
 
     def setUp(self):
@@ -73,6 +73,11 @@ class LabTest(unittest.TestCase):
         proc = self.command(*args, status=status)
         return json.loads(proc.stdout if proc.stdout else proc.stderr)
 
+    def simulate(self, *args, status=0):
+        return self.cli("run", self.post["id"], *args, status=status)
+
+
+class LabTest(CliHarness):
     def test_config_sets_model_and_effort_per_role(self):
         from pydantic import ValidationError
 
@@ -178,9 +183,6 @@ class LabTest(unittest.TestCase):
         run = self.command("run", "1001", "--quiet")
         self.assertEqual(run.stderr, "")
         self.assertIn("Follow-up research", self.command("trace", "metaculus-1001").stdout)
-
-    def simulate(self, *args, status=0):
-        return self.cli("run", self.post["id"], *args, status=status)
 
     def test_paired_forecasts_preserve_separate_evidence_and_count_shared_work_once(self):
         run = self.simulate()
@@ -386,3 +388,81 @@ class LabTest(unittest.TestCase):
         self.responses["research1"]["findings"] = []
         self.simulate(status=1)
         self.assertNotIn("private", json.dumps(self.cli("replay", "metaculus-1001")))
+
+
+class Publish(CliHarness):
+    def setUp(self):
+        super().setUp()
+        os.environ["METACALCULUS_API_KEY"] = "sk-secret"
+
+    def events(self):
+        return [
+            e for e in self.cli("replay", "metaculus-1001")["events"] if e["event"] == "publish"
+        ]
+
+    def test_default_run_prints_forecast_and_sends_nothing(self):
+        run = self.command("run", "1001")
+        self.assertEqual([r.method for r in self.requests], ["GET"])
+        self.assertTrue(
+            run.stderr.endswith("Forecast 45% (adaptive) · not published (run with --publish)\n")
+        )
+        publication = json.loads(run.stdout)["publication"]
+        self.assertEqual(
+            {k: publication[k] for k in ("status", "strategy", "probability", "sent")},
+            {"status": "not_requested", "strategy": "adaptive", "probability": 0.45, "sent": None},
+        )
+
+    def test_publishes_adaptive_clamped(self):
+        self.responses["adaptive"]["probability"] = 1.0
+        run = self.cli("run", "1001", "--publish")
+        self.assertEqual(
+            self.posts(), [[{"question": 2002, "source": "api", "probability_yes": 0.999}]]
+        )
+        self.assertEqual(run["publication"]["status"], "published")
+        [event] = self.events()
+        self.assertEqual((event["status"], event["sent"]), ("published", 0.999))
+        self.assertNotIn("sk-secret", json.dumps(self.cli("replay", "metaculus-1001")))
+
+    def test_single_strategy_publishes_single(self):
+        self.cli("run", "1001", "--strategy", "single", "--publish")
+        self.assertEqual(self.posts()[0][0]["probability_yes"], 0.65)
+
+    def test_abstained_publishes_nothing(self):
+        for task in ("research1", "research2"):
+            self.responses[task]["findings"] = []
+        publication = self.cli("run", "1001", "--publish")["publication"]
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(
+            (publication["status"], publication["reason"]),
+            ("skipped", "adaptive forecast abstained"),
+        )
+
+    def test_paired_never_falls_back_to_single(self):
+        self.responses["adaptive"]["reasons"][0]["citations"] = ["invented"]
+        run = self.cli("run", "1001", "--publish", status=1)
+        self.assertEqual(run["results"]["single"]["status"], "ok")
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(run["publication"]["status"], "skipped")
+
+    def test_closed_during_run_skips_publish(self):
+        from datetime import UTC, datetime
+
+        late = datetime(2030, 3, 2, tzinfo=UTC)
+        with patch("forecastium.__main__.publish_time", lambda: late):
+            run = self.cli("run", "1001", "--publish", status=1)
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(run["publication"]["reason"], "question closed during the run")
+
+    def test_publish_failure_keeps_forecast(self):
+        self.submit_reply = httpx.Response(400, json={"detail": "sk-secret nope"})
+        run = self.command("run", "1001", "--publish", status=1)
+        publication = json.loads(run.stdout)["publication"]
+        self.assertEqual(
+            (publication["status"], publication["reason"]),
+            ("failed", "Metaculus rejected the forecast (400)"),
+        )
+        self.assertIn("· publish failed: Metaculus rejected the forecast (400)", run.stderr)
+        self.assertEqual(
+            set(self.cli("replay", "metaculus-1001")["results"]), {"single", "adaptive"}
+        )
+        self.assertNotIn("sk-secret", run.stdout + run.stderr)

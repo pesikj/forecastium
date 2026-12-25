@@ -15,6 +15,11 @@ from .trace import Trace, render_trace
 
 # Replaced in tests. Production always talks to the real Metaculus API and the real agents.
 METACULUS_TRANSPORT = None
+CLOSED = "question closed during the run"
+
+
+def publish_time():
+    return now()
 
 
 def make_runner():
@@ -81,7 +86,38 @@ async def run_question(args, journal):
     key = env.secret(metaculus.KEY) if args.publish else env.lookup(metaculus.KEY)
     post = await metaculus.fetch(number, key, transport=METACULUS_TRANSPORT)
     target = metaculus.to_target(post, now())
-    return await Lab(journal, make_runner(), target.question, config, args.strategy).run()
+    run = await Lab(journal, make_runner(), target.question, config, args.strategy).run()
+    publication = await publish(
+        target, args.strategy, run["results"], key if args.publish else None
+    )
+    journal.event(target.question.id, "publish", **publication)
+    return {**run, "publication": publication}
+
+
+async def publish(target, strategy, results, key):
+    """Send the adaptive forecast, or the only one a single-strategy run makes. Key None: don't."""
+    name = "single" if strategy == "single" else "adaptive"
+    result = results.get(name) or {}
+    value = (result.get("forecast") or {}).get("probability")
+    publication = {
+        "status": "skipped",
+        "strategy": name,
+        "probability": value,
+        "sent": None,
+        "question_id": target.question_id,
+        "reason": None,
+    }
+    if result.get("status") != "ok" or value is None:
+        return {**publication, "reason": f"{name} forecast {result.get('status', 'missing')}"}
+    if key is None:
+        return {**publication, "status": "not_requested"}
+    if publish_time() >= target.question.deadline:
+        return {**publication, "reason": CLOSED}
+    try:
+        sent = await metaculus.submit(target.question_id, value, key, transport=METACULUS_TRANSPORT)
+    except ValueError as e:
+        return {**publication, "status": "failed", "reason": str(e)}
+    return {**publication, "status": "published", "sent": sent}
 
 
 def main(argv=None):
@@ -105,6 +141,9 @@ def main(argv=None):
         return 2
     print(json.dumps(output, indent=2, ensure_ascii=False))
     if args.action == "run" and any(r["status"] == "failed" for r in output["results"].values()):
+        return 1
+    publication = output.get("publication", {}) if args.action == "run" else {}
+    if publication.get("status") == "failed" or publication.get("reason") == CLOSED:
         return 1
     return 0
 
