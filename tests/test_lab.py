@@ -275,6 +275,48 @@ class LabTest(CliHarness):
             [self.responses["draft"]["reasons"][0]["text"]],
         )
 
+    def draft_response(self):
+        return next(
+            e
+            for e in self.cli("replay", "metaculus-1001")["events"]
+            if e["event"] == "response" and e["task"] == "draft"
+        )
+
+    def test_unknown_citation_is_removed_when_reason_has_a_known_one(self):
+        self.responses["draft"]["reasons"][0]["citations"] = ["research1.1", "invented"]
+        results = self.simulate()["results"]
+        self.assertEqual(results["single"]["status"], "ok")
+        draft = self.draft_response()
+        self.assertEqual(draft["unknown_citations"], ["invented"])
+        self.assertEqual(draft["output"]["reasons"][0]["citations"], ["research1.1"])
+        self.assertNotIn("dropped_reasons", draft)
+
+    def test_reason_citing_only_unknown_ids_is_dropped(self):
+        self.responses["draft"]["reasons"].append({"text": "Guess.", "citations": ["made.up"]})
+        results = self.simulate()["results"]
+        self.assertEqual(results["adaptive"]["status"], "ok")
+        draft = self.draft_response()
+        self.assertEqual(draft["dropped_reasons"], 1)
+        self.assertEqual(draft["unknown_citations"], ["made.up"])
+        self.assertEqual(len(draft["output"]["reasons"]), 1)
+
+    def test_known_ids_listed_in_one_string_are_split(self):
+        self.responses["draft"]["reasons"][0]["citations"] = ["research1.1, research2.1"]
+        self.simulate()
+        self.assertEqual(
+            self.draft_response()["output"]["reasons"][0]["citations"],
+            ["research1.1", "research2.1"],
+        )
+
+    def test_failure_names_the_unknown_ids_shortened(self):
+        self.responses["draft"]["reasons"] = [
+            {"text": "Guess.", "citations": ["invented", "x" * 200]}
+        ]
+        reason = self.simulate(status=1)["results"]["single"]["reason"]
+        self.assertIn("Unknown evidence citation", reason)
+        self.assertIn("invented", reason)
+        self.assertNotIn("x" * 41, reason)
+
     def test_forecast_with_only_uncited_reasons_still_fails(self):
         self.responses["draft"]["reasons"] = [{"text": "Hunch.", "citations": []}]
         results = self.simulate(status=1)["results"]

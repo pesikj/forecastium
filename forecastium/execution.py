@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
@@ -36,22 +37,46 @@ def prompt(question, schema, context):
     )
 
 
-def drop_uncited(raw, meta):
-    """Remove forecast reasons with an empty citation list and count them in meta.
+def shown(value, limit=40):
+    """A model-written ID made safe to log: printable and at most `limit` characters."""
+    text = "".join(c if c.isprintable() else "?" for c in str(value))
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
-    Strict structured output cannot enforce a minimum list length, so a model may
-    return a reason without evidence. One such reason should not void the forecast;
-    a forecast left with no cited reason still fails validation.
+
+def clean_reasons(raw, evidence, meta):
+    """Keep only citations of known evidence IDs, and only reasons that still cite one.
+
+    Strict structured output cannot enforce a minimum list length or a set of IDs,
+    so a model may return a reason with no citation, an unknown ID, or several IDs
+    in one string. One such reason should not void the forecast. Dropped reasons
+    and unknown IDs are counted in meta. If every reason was dropped and some cited
+    unknown IDs, the forecast fails with those IDs named.
     """
     if not isinstance(raw, dict) or not isinstance(raw.get("reasons"), list):
         return raw
-    kept = [
-        r
-        for r in raw["reasons"]
-        if not (isinstance(r, dict) and isinstance(r.get("citations"), list) and not r["citations"])
-    ]
+    kept, unknown = [], []
+    for reason in raw["reasons"]:
+        citations = reason.get("citations") if isinstance(reason, dict) else None
+        if not isinstance(citations, list):
+            kept.append(reason)  # Leave malformed reasons to schema validation.
+            continue
+        known = []
+        for citation in citations:
+            parts = re.split(r"[\s,;]+", citation) if isinstance(citation, str) else [citation]
+            for part in filter(None, parts):
+                if isinstance(part, str) and part in evidence:
+                    if part not in known:
+                        known.append(part)
+                elif shown(part) not in unknown:
+                    unknown.append(shown(part))
+        if known:
+            kept.append({**reason, "citations": known})
     if dropped := len(raw["reasons"]) - len(kept):
         meta["dropped_reasons"] = dropped
+    if unknown:
+        meta["unknown_citations"] = unknown[:10]
+        if not kept:
+            raise ValueError("Unknown evidence citation: " + ", ".join(unknown[:5]))
     return {**raw, "reasons": kept}
 
 
@@ -99,7 +124,7 @@ class AgentExecutor:
             if now() >= question.deadline:
                 raise ValueError("Forecast deadline passed")
             if schema is Forecast:
-                raw = drop_uncited(raw, meta)
+                raw = clean_reasons(raw, context["evidence"], meta)
             result = schema.model_validate(raw)
             if isinstance(result, Forecast):
                 for reason in result.reasons:
