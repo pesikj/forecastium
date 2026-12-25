@@ -1,0 +1,32 @@
+# Low-cost agent configuration for live Metaculus questions, entirely on OpenRouter.
+# Needs OPENROUTER_API_KEY in .env. Research roles use OpenRouter web search.
+# Keep it unchanged across a pilot cohort so paired comparisons stay comparable.
+#
+# Mistral does all web research and the critique; DeepSeek plans and forecasts, so
+# the critic never reviews output from its own model family. (DeepSeek returned no
+# findings as a history researcher in a trial run, without searching.)
+planner:
+  backend: openrouter
+  model: deepseek/deepseek-v4-pro
+  effort: high
+history:
+  backend: openrouter
+  model: mistralai/mistral-large-4-0
+  effort: high
+current:
+  backend: openrouter
+  model: mistralai/mistral-large-4-0
+  effort: high
+verify:
+  backend: openrouter
+  model: mistralai/mistral-large-4-0
+  effort: high
+forecaster:
+  backend: openrouter
+  model: deepseek/deepseek-v4-pro
+  effort: high
+critic:
+  backend: openrouter
+  model: mistralai/mistral-large-4-0
+  effort: high
+timeout_seconds: 600
