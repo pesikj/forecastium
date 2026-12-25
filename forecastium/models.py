@@ -80,6 +80,7 @@ class Question(Record):
     yes: Text
     no: Text
     source: Text
+    background: Text | None = None
     deadline: AwareDatetime
     resolve_at: AwareDatetime
 

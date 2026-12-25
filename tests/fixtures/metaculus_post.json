@@ -1,0 +1,28 @@
+{
+  "id": 1001,
+  "title": "Will the fictional Metro Authority report over one million trips for March 2030?",
+  "status": "open",
+  "scheduled_close_time": "2030-03-01T00:00:00Z",
+  "scheduled_resolve_time": "2030-05-01T00:00:00Z",
+  "question": {
+    "id": 2002,
+    "post_id": 1001,
+    "type": "binary",
+    "status": "open",
+    "title": "Will the fictional Metro Authority report over one million trips for March 2030?",
+    "description": "The fictional Metro Authority publishes a monthly ridership bulletin.",
+    "resolution_criteria": "Its first March estimate published by 2030-04-30 23:59 UTC exceeds 1,000,000 trips.",
+    "fine_print": "The first estimate is at or below 1,000,000 or no release appears by the cutoff. Ignore revisions.",
+    "scheduled_close_time": "2030-03-01T00:00:00Z",
+    "scheduled_resolve_time": "2030-05-01T00:00:00Z",
+    "aggregations": {
+      "recency_weighted": {
+        "latest": {
+          "centers": [
+            0.42
+          ]
+        }
+      }
+    }
+  }
+}
