@@ -58,6 +58,13 @@ def to_target(post: dict, at: datetime) -> Target:
     for status in (post.get("status"), question.get("status")):
         if status != "open":
             raise ValueError(f"Metaculus question {number} is not open ({status})")
+    # The API is undocumented: refuse odd shapes now rather than after a paid run.
+    texts = ("title", "resolution_criteria", "fine_print", "description")
+    qid = question.get("id")
+    if any(not isinstance(question.get(k) or "", str) for k in texts) or not (
+        isinstance(qid, int) and not isinstance(qid, bool)
+    ):
+        raise ValueError(f"Metaculus question {number} has invalid data")
     title = (question.get("title") or "").strip()
     criteria = (question.get("resolution_criteria") or "").strip()
     if not title or not criteria:

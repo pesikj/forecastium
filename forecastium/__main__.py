@@ -107,12 +107,13 @@ async def publish(target, strategy, results, key):
         "question_id": target.question_id,
         "reason": None,
     }
+    # A mid-run close also fails the branch, so name the cause before the status.
+    if key is not None and publish_time() >= target.question.deadline:
+        return {**publication, "reason": CLOSED}
     if result.get("status") != "ok" or value is None:
         return {**publication, "reason": f"{name} forecast {result.get('status', 'missing')}"}
     if key is None:
         return {**publication, "status": "not_requested"}
-    if publish_time() >= target.question.deadline:
-        return {**publication, "reason": CLOSED}
     try:
         sent = await metaculus.submit(target.question_id, value, key, transport=METACULUS_TRANSPORT)
     except ValueError as e:

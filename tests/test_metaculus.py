@@ -121,6 +121,21 @@ class Convert(unittest.TestCase):
             self.assertEqual(str(err.exception), message)
 
 
+class OddData(unittest.TestCase):
+    def test_odd_fields_are_refused_before_the_run(self):
+        from forecastium.metaculus import to_target
+
+        cases = (("title", 5), ("description", {"x": 1}), ("id", None), ("id", "x"), ("id", True))
+        for key, value in cases:
+            data = post()
+            data["question"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError) as err:
+                to_target(data, NOW)
+            self.assertTrue(
+                str(err.exception).startswith("Metaculus question 1001 has invalid data")
+            )
+
+
 class Client(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         import httpx

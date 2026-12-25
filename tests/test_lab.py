@@ -453,6 +453,17 @@ class Publish(CliHarness):
         self.assertEqual(self.posts(), [])
         self.assertEqual(run["publication"]["reason"], "question closed during the run")
 
+    def test_closed_question_reason_wins_over_deadline_failure(self):
+        from datetime import UTC, datetime
+
+        # A real mid-run close also fails the branch with "Forecast deadline passed".
+        self.responses["adaptive"]["reasons"][0]["citations"] = ["invented"]
+        late = datetime(2030, 3, 2, tzinfo=UTC)
+        with patch("forecastium.__main__.publish_time", lambda: late):
+            run = self.cli("run", "1001", "--publish", status=1)
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(run["publication"]["reason"], "question closed during the run")
+
     def test_publish_failure_keeps_forecast(self):
         self.submit_reply = httpx.Response(400, json={"detail": "sk-secret nope"})
         run = self.command("run", "1001", "--publish", status=1)
