@@ -317,6 +317,25 @@ class LabTest(CliHarness):
         self.assertIn("invented", reason)
         self.assertNotIn("x" * 41, reason)
 
+    def response(self, task):
+        return next(
+            e
+            for e in self.cli("replay", "metaculus-1001")["events"]
+            if e["event"] == "response" and e["task"] == task
+        )
+
+    def test_findings_from_forecasting_sites_never_become_evidence(self):
+        self.responses["research2"]["findings"][0]["url"] = (
+            "https://www.metaculus.com/questions/1001/"
+        )
+        results = self.simulate()["results"]
+        self.assertEqual(results["single"]["status"], "ok")
+        for result in results.values():
+            self.assertNotIn("research2.1", result["sources"])
+        research = self.response("research2")
+        self.assertEqual(research["blocked_sources"], ["www.metaculus.com"])
+        self.assertEqual(research["output"]["findings"], [])
+
     def test_forecast_with_only_uncited_reasons_still_fails(self):
         self.responses["draft"]["reasons"] = [{"text": "Hunch.", "citations": []}]
         results = self.simulate(status=1)["results"]

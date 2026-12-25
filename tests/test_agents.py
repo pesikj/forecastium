@@ -337,6 +337,35 @@ class Telemetry(unittest.TestCase):
         reason = json.loads(output_schema(Forecast))["$defs"]["Reason"]
         self.assertIn("at least one", reason["properties"]["citations"]["description"])
 
+    def test_forecasting_sites_match_by_domain(self):
+        from forecastium.execution import forecasting_site
+
+        for url in (
+            "https://www.metaculus.com/questions/12298/",
+            "https://metaculus.com/x",
+            "https://polymarket.com/event/a",
+            "https://manifold.markets/u/q",
+            "https://kalshi.com/markets/k",
+            "https://www.predictit.org/markets/1",
+            "https://www.gjopen.com/questions/1",
+        ):
+            self.assertTrue(forecasting_site(url), url)
+        for url in (
+            "https://www.abs.gov.au/x",
+            "https://notmetaculus.com/",
+            "https://example.org/",
+        ):
+            self.assertFalse(forecasting_site(url), url)
+
+    def test_every_prompt_forbids_forecasts_for_this_question(self):
+        from forecastium.execution import prompt
+        from forecastium.models import Critique, Forecast, Plan, Research
+
+        for schema in (Plan, Research, Forecast, Critique):
+            text = prompt(question(), schema, {})
+            self.assertIn("Metaculus", text)
+            self.assertIn("prediction market", text)
+
     def test_empty_or_malformed_cli_data_fails_safely(self):
         from forecastium.agents import parse_events
 

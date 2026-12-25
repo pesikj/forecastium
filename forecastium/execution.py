@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
@@ -35,6 +36,35 @@ def prompt(question, schema, context):
         },
         ensure_ascii=False,
     )
+
+
+# Forecasting, prediction-market and betting sites. Their numbers for a question are
+# other forecasts, not evidence, and would let an agent copy the community estimate.
+FORECASTING_SITES = (
+    "metaculus.com",
+    "manifold.markets",
+    "polymarket.com",
+    "kalshi.com",
+    "predictit.org",
+    "gjopen.com",
+    "goodjudgment.com",
+    "betfair.com",
+    "smarkets.com",
+)
+
+
+def forecasting_site(url):
+    host = (urlsplit(str(url)).hostname or "").lower()
+    return any(host == site or host.endswith("." + site) for site in FORECASTING_SITES)
+
+
+def drop_forecasting_sites(result, meta):
+    """Remove findings from forecasting sites and record their hosts in meta."""
+    blocked = [f for f in result.findings if forecasting_site(f.url)]
+    if not blocked:
+        return result
+    meta["blocked_sources"] = sorted({urlsplit(str(f.url)).hostname for f in blocked})
+    return result.model_copy(update={"findings": [f for f in result.findings if f not in blocked]})
 
 
 def shown(value, limit=40):
@@ -130,6 +160,8 @@ class AgentExecutor:
                 for reason in result.reasons:
                     if not set(reason.citations).issubset(context["evidence"]):
                         raise ValueError("Unknown evidence citation")
+            if isinstance(result, Research):
+                result = drop_forecasting_sites(result, meta)
             if isinstance(result, Research) and any(
                 f.published and f.published > now().date() for f in result.findings
             ):
