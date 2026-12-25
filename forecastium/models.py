@@ -142,7 +142,11 @@ class Research(Record):
 
 class Reason(Record):
     text: Text
-    citations: list[Text] = Field(min_length=1)
+    citations: list[Text] = Field(
+        min_length=1,
+        description="IDs of the evidence findings that support this reason; at least one. "
+        "Leave out any reason you cannot cite.",
+    )
 
 
 class Forecast(Record):

@@ -36,6 +36,25 @@ def prompt(question, schema, context):
     )
 
 
+def drop_uncited(raw, meta):
+    """Remove forecast reasons with an empty citation list and count them in meta.
+
+    Strict structured output cannot enforce a minimum list length, so a model may
+    return a reason without evidence. One such reason should not void the forecast;
+    a forecast left with no cited reason still fails validation.
+    """
+    if not isinstance(raw, dict) or not isinstance(raw.get("reasons"), list):
+        return raw
+    kept = [
+        r
+        for r in raw["reasons"]
+        if not (isinstance(r, dict) and isinstance(r.get("citations"), list) and not r["citations"])
+    ]
+    if dropped := len(raw["reasons"]) - len(kept):
+        meta["dropped_reasons"] = dropped
+    return {**raw, "reasons": kept}
+
+
 class Runner(Protocol):
     """Starts one assignment. Production uses LocalAgents; tests supply doubles."""
 
@@ -79,6 +98,8 @@ class AgentExecutor:
                 raw = await self.runner.invoke(task, agent, message, schema, meta)
             if now() >= question.deadline:
                 raise ValueError("Forecast deadline passed")
+            if schema is Forecast:
+                raw = drop_uncited(raw, meta)
             result = schema.model_validate(raw)
             if isinstance(result, Forecast):
                 for reason in result.reasons:

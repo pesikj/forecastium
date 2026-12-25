@@ -259,6 +259,28 @@ class LabTest(CliHarness):
         self.assertEqual(report["unmatched"], ["metaculus-1001"])
         self.assertEqual(report["strategies"]["adaptive"]["failures"], 1)
 
+    def test_uncited_reason_is_dropped_instead_of_failing_the_forecast(self):
+        self.responses["draft"]["reasons"].append({"text": "Hunch.", "citations": []})
+        results = self.simulate()["results"]
+        self.assertEqual(results["single"]["status"], "ok")
+        self.assertEqual(results["adaptive"]["status"], "ok")
+        draft = next(
+            e
+            for e in self.cli("replay", "metaculus-1001")["events"]
+            if e["event"] == "response" and e["task"] == "draft"
+        )
+        self.assertEqual(draft["dropped_reasons"], 1)
+        self.assertEqual(
+            [r["text"] for r in draft["output"]["reasons"]],
+            [self.responses["draft"]["reasons"][0]["text"]],
+        )
+
+    def test_forecast_with_only_uncited_reasons_still_fails(self):
+        self.responses["draft"]["reasons"] = [{"text": "Hunch.", "citations": []}]
+        results = self.simulate(status=1)["results"]
+        self.assertEqual(results["single"]["status"], "failed")
+        self.assertIn("draft", results["single"]["reason"])
+
     def test_control_failure_does_not_cancel_adaptive_followup(self):
         self.responses["single"]["reasons"][0]["citations"] = ["followup.1"]
         results = self.simulate(status=1)["results"]

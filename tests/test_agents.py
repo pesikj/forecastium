@@ -330,6 +330,13 @@ class Telemetry(unittest.TestCase):
         )
         self.assertEqual(parse_events("codex", stream, False, {}), {"a": 1})
 
+    def test_forecast_schema_tells_model_each_reason_needs_a_citation(self):
+        from forecastium.agents import output_schema
+        from forecastium.models import Forecast
+
+        reason = json.loads(output_schema(Forecast))["$defs"]["Reason"]
+        self.assertIn("at least one", reason["properties"]["citations"]["description"])
+
     def test_empty_or_malformed_cli_data_fails_safely(self):
         from forecastium.agents import parse_events
 
