@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlsplit
 
+import httpx
 from pydantic import ValidationError
 
 from .models import Question
@@ -78,3 +79,52 @@ def to_target(post: dict, at: datetime) -> Target:
     if built.deadline <= at:
         raise ValueError(f"Metaculus question {number} has closed")
     return Target(post_id=number, question_id=question.get("id"), question=built)
+
+
+def headers(key):
+    return {"Accept": "application/json", **({"Authorization": f"Token {key}"} if key else {})}
+
+
+def status_error(status):
+    if status in (401, 403):
+        return ValueError("Metaculus authentication failed")
+    return ValueError(f"Metaculus request failed ({status})")
+
+
+async def request(method, path, key, transport, **kwargs):
+    # Messages are fixed strings: bodies and the key never reach the journal.
+    async with httpx.AsyncClient(transport=transport, timeout=30) as client:
+        try:
+            return await client.request(method, BASE + path, headers=headers(key), **kwargs)
+        except httpx.HTTPError as e:
+            raise ValueError("Metaculus network failure") from e
+
+
+async def fetch(post_id: int, key: str | None, *, transport=None) -> dict:
+    reply = await request("GET", f"/posts/{post_id}/", key, transport)
+    if reply.status_code == 404:
+        raise ValueError(f"Metaculus question {post_id} not found")
+    if reply.status_code != 200:
+        raise status_error(reply.status_code)
+    try:
+        data = reply.json()
+    except ValueError as e:
+        raise status_error(200) from e
+    if not isinstance(data, dict):
+        raise status_error(200)
+    return data
+
+
+def clamp(p: float) -> float:
+    return min(max(p, 0.001), 0.999)
+
+
+async def submit(question_id: int, probability: float, key: str, *, transport=None) -> float:
+    sent = clamp(probability)
+    body = [{"question": question_id, "source": "api", "probability_yes": sent}]
+    reply = await request("POST", "/questions/forecast/", key, transport, json=body)
+    if reply.status_code == 400:
+        raise ValueError("Metaculus rejected the forecast (400)")
+    if reply.status_code not in (200, 201):
+        raise status_error(reply.status_code)
+    return sent

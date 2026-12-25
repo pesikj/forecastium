@@ -119,3 +119,87 @@ class Convert(unittest.TestCase):
             with self.subTest(message=message), self.assertRaises(ValueError) as err:
                 to_target(data, at)
             self.assertEqual(str(err.exception), message)
+
+
+class Client(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        import httpx
+
+        self.httpx = httpx
+        self.requests = []
+        self.reply = httpx.Response(200, json=post())
+        self.transport = httpx.MockTransport(self.handler)
+
+    def handler(self, request):
+        self.requests.append(request)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+    async def test_fetch_sends_key_only_when_present(self):
+        from forecastium.metaculus import fetch
+
+        self.assertEqual(await fetch(1001, "k1", transport=self.transport), post())
+        first = self.requests[0]
+        self.assertEqual(first.method, "GET")
+        self.assertEqual(str(first.url), "https://www.metaculus.com/api/posts/1001/")
+        self.assertEqual(first.headers["Authorization"], "Token k1")
+        await fetch(1001, None, transport=self.transport)
+        self.assertNotIn("Authorization", self.requests[1].headers)
+
+    async def test_fetch_errors(self):
+        from forecastium.metaculus import fetch
+
+        leak = {"detail": "k1 leaked"}
+        cases = (
+            (self.httpx.Response(404, json=leak), "Metaculus question 1001 not found"),
+            (self.httpx.Response(401, json=leak), "Metaculus authentication failed"),
+            (self.httpx.Response(403, json=leak), "Metaculus authentication failed"),
+            (self.httpx.Response(500, json=leak), "Metaculus request failed (500)"),
+            (self.httpx.ConnectError("k1 boom"), "Metaculus network failure"),
+            (self.httpx.Response(200, text="<html>k1</html>"), "Metaculus request failed (200)"),
+            (self.httpx.Response(200, json=["k1"]), "Metaculus request failed (200)"),
+        )
+        for reply, message in cases:
+            self.reply = reply
+            with self.subTest(message=message), self.assertRaises(ValueError) as err:
+                await fetch(1001, "k1", transport=self.transport)
+            self.assertEqual(str(err.exception), message)
+
+    def test_clamp(self):
+        from forecastium.metaculus import clamp
+
+        self.assertEqual((clamp(0.0), clamp(1.0), clamp(0.31)), (0.001, 0.999, 0.31))
+
+    async def test_submit_body(self):
+        from forecastium.metaculus import submit
+
+        for status in (200, 201):
+            self.reply = self.httpx.Response(status, json={})
+            with self.subTest(status=status):
+                self.assertEqual(await submit(2002, 1.0, "k1", transport=self.transport), 0.999)
+        request = self.requests[0]
+        self.assertEqual(request.method, "POST")
+        self.assertEqual(str(request.url), "https://www.metaculus.com/api/questions/forecast/")
+        self.assertEqual(request.headers["Authorization"], "Token k1")
+        self.assertEqual(
+            json.loads(request.content),
+            [{"question": 2002, "source": "api", "probability_yes": 0.999}],
+        )
+
+    async def test_submit_errors(self):
+        from forecastium.metaculus import submit
+
+        leak = {"detail": "k1 leaked"}
+        cases = (
+            (self.httpx.Response(400, json=leak), "Metaculus rejected the forecast (400)"),
+            (self.httpx.Response(401, json=leak), "Metaculus authentication failed"),
+            (self.httpx.Response(403, json=leak), "Metaculus authentication failed"),
+            (self.httpx.Response(502, json=leak), "Metaculus request failed (502)"),
+            (self.httpx.ConnectError("k1 boom"), "Metaculus network failure"),
+        )
+        for reply, message in cases:
+            self.reply = reply
+            with self.subTest(message=message), self.assertRaises(ValueError) as err:
+                await submit(2002, 0.5, "k1", transport=self.transport)
+            self.assertEqual(str(err.exception), message)
