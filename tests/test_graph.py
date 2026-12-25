@@ -1,22 +1,22 @@
 """Regression checks for graph state isolation and ordered parallel evidence."""
 
 import asyncio
-import json
 import unittest
 
 from langsmith import tracing_context
 
 from forecastium.journal import Journal
-from forecastium.lab import Lab, Simulation
-from forecastium.models import Config, Question
-from tests.test_lab import EXAMPLES
+from forecastium.lab import Lab
+from forecastium.models import Config
+from tests.support import Simulation, responses
+from tests.support import question as sample_question
 
 
 class GraphTest(unittest.IsolatedAsyncioTestCase):
     async def test_control_is_committed_before_followup_starts(self):
         db = Journal(":memory:")
         self.addCleanup(db.close)
-        question = Question.model_validate_json((EXAMPLES / "question.json").read_bytes())
+        question = sample_question()
         started = asyncio.Event()
 
         class Interrupted(Simulation):
@@ -26,7 +26,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                     await asyncio.Future()
                 return await super().invoke(task, *args)
 
-        runner = Interrupted(json.loads((EXAMPLES / "responses.json").read_text()))
+        runner = Interrupted(responses())
         experiment = asyncio.create_task(Lab(db, runner, question, Config(), "paired").run())
         await asyncio.wait_for(started.wait(), timeout=2)
         experiment.cancel()
@@ -42,7 +42,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
     async def test_empty_plan_stops_both_strategies_before_research(self):
         db = Journal(":memory:")
         self.addCleanup(db.close)
-        question = Question.model_validate_json((EXAMPLES / "question.json").read_bytes())
+        question = sample_question()
         runner = Simulation({"plan": {"reason": "Ambiguous criteria", "tasks": []}})
         run = await Lab(db, runner, question, Config(), "paired").run()
         self.assertEqual(
@@ -59,7 +59,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         graph = build_graph()
         db = Journal(":memory:")
         self.addCleanup(db.close)
-        question = Question.model_validate_json((EXAMPLES / "question.json").read_bytes())
+        question = sample_question()
 
         async def run(name, strategy):
             state = ForecastState(
@@ -67,7 +67,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 config=Config(),
                 strategy=strategy,
             )
-            data = json.loads((EXAMPLES / "responses.json").read_text())
+            data = responses()
             data["research1"]["findings"][0]["claim"] = name
             runner = Simulation(data)
             db.start(state.question, state.config, strategy, runner.mode)
@@ -99,8 +99,8 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
 
         db = Journal(":memory:")
         self.addCleanup(db.close)
-        q = Question.model_validate_json((EXAMPLES / "question.json").read_bytes())
-        runner = Reversed(json.loads((EXAMPLES / "responses.json").read_text()))
+        q = sample_question()
+        runner = Reversed(responses())
         run = await Lab(db, runner, q, Config(timeout_seconds=2), "paired").run()
         sources = run["results"]["adaptive"]["sources"]
         self.assertEqual(sources["research2.1"]["source_id"], "source2")

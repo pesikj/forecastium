@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from forecastium.journal import Journal
-from forecastium.lab import Lab, Simulation
-from forecastium.models import Agent, Config, Plan, Question, Research
-from tests.test_lab import EXAMPLES
+from forecastium.lab import Lab
+from forecastium.models import Agent, Config, Plan, Research
+from tests.support import Simulation, question, responses
 
 
 class LocalControl(unittest.IsolatedAsyncioTestCase):
@@ -183,8 +183,8 @@ class ResearchBehavior(unittest.IsolatedAsyncioTestCase):
 
         db = Journal(":memory:")
         self.addCleanup(db.close)
-        q = Question.model_validate_json((EXAMPLES / "question.json").read_bytes())
-        runner = Recorded(json.loads((EXAMPLES / "responses.json").read_text()))
+        q = question()
+        runner = Recorded(responses())
         with patch.dict(os.environ, LANGSMITH_TRACING="true"):
             await Lab(db, runner, q, Config(), "paired").run()
         self.assertEqual(observed, [False] * 8)
@@ -201,10 +201,10 @@ class ResearchBehavior(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(10)
                 return await super().invoke(task, *args)
 
-        data = json.loads((EXAMPLES / "responses.json").read_text())
+        data = responses()
         for task in ("draft", "single"):
             data[task]["reasons"][0]["citations"] = ["research1.1"]
-        q = Question.model_validate_json((EXAMPLES / "question.json").read_bytes())
+        q = question()
         db = Journal(":memory:")
         self.addCleanup(db.close)
         run = await Lab(db, Delayed(data), q, Config(timeout_seconds=0.1), "single").run()

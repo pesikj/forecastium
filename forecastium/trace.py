@@ -77,6 +77,16 @@ class Trace:
                 queries.append(event["followup"])
             for query in queries:
                 self.write(f"            • {clean(query)}")
+        elif kind == "publish":
+            value = event.get("probability")
+            shown = "—" if value is None else probability(value)
+            outcome = {
+                "published": "published to Metaculus",
+                "not_requested": "not published (run with --publish)",
+                "skipped": f"not published: {event.get('reason')}",
+                "failed": f"publish failed: {event.get('reason')}",
+            }[event["status"]]
+            self.write(f"Forecast {shown} ({event['strategy']}) · {outcome}")
         elif kind == "finish":
             name = event["strategy"]
             value = event.get("probability")
