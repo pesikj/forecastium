@@ -5,10 +5,10 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
+from typing import Protocol
 
 from pydantic import ValidationError
 
-from .agents import LocalAgents
 from .journal import Journal
 from .models import Critique, Forecast, ForecastState, Plan, Research, ResearchJob, now
 
@@ -36,16 +36,12 @@ def prompt(question, schema, context):
     )
 
 
-class Simulation:
-    mode = "simulation"
+class Runner(Protocol):
+    """Starts one assignment. Production uses LocalAgents; tests supply doubles."""
 
-    def __init__(self, responses):
-        self.responses = responses
+    mode: str
 
-    async def invoke(self, task, agent, message, schema, metadata):
-        if task not in self.responses:
-            raise ValueError(f"No recorded response for {task}")
-        return self.responses[task]
+    async def invoke(self, task, agent, message, schema, metadata) -> dict: ...
 
 
 class Stop(Exception):
@@ -55,7 +51,7 @@ class Stop(Exception):
 @dataclass(frozen=True)
 class AgentExecutor:
     journal: Journal
-    runner: LocalAgents | Simulation
+    runner: Runner
 
     async def call(self, state: ForecastState | ResearchJob, task, parent, role, schema, **context):
         question = state.question

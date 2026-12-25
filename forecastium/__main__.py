@@ -8,26 +8,34 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+from . import env, metaculus
 from .journal import Journal
-from .models import Config, Question, Resolution
+from .models import Config, Resolution, now
 from .trace import Trace, render_trace
+
+# Replaced in tests. Production always talks to the real Metaculus API and the real agents.
+METACULUS_TRANSPORT = None
+
+
+def make_runner():
+    from .agents import LocalAgents
+
+    return LocalAgents()
 
 
 def parser():
     root = argparse.ArgumentParser(prog="forecastium")
     root.add_argument("--db", type=Path, default=Path("forecastium.sqlite"))
     commands = root.add_subparsers(dest="action", required=True)
-    run = commands.add_parser("run", help="Forecast one binary question")
-    run.add_argument("question", type=Path)
+    run = commands.add_parser("run", help="Forecast one binary Metaculus question")
+    run.add_argument("question", help="Metaculus question URL or post number")
     run.add_argument("--config", type=Path)
     run.add_argument("--strategy", choices=["paired", "single", "adaptive"], default="paired")
     run.add_argument("--quiet", action="store_true", help="Hide progress on stderr")
     commands.add_parser("graph", help="Print the compiled workflow as Mermaid")
     trace = commands.add_parser("trace", help="Show the recorded execution path")
     trace.add_argument("id")
-    mode = run.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--responses", type=Path, help="Use recorded JSON responses offline")
-    mode.add_argument("--live", action="store_true", help="Invoke local Codex and Claude Code")
+    run.add_argument("--publish", action="store_true", help="Submit the forecast to Metaculus")
     replay = commands.add_parser("replay", help="Read the stored trace offline")
     replay.add_argument("id")
     resolve = commands.add_parser("resolve", help="Record or correct a resolution")
@@ -61,24 +69,23 @@ def execute(args, journal):
         return journal.resolve(
             args.id, Resolution(outcome=args.outcome, source=args.source, **when)
         )
-    from .lab import Lab, Simulation
+    return asyncio.run(run_question(args, journal))
 
-    question = Question.model_validate_json(args.question.read_bytes())
+
+async def run_question(args, journal):
+    from .lab import Lab
+
+    number = metaculus.post_id(args.question)
     config = load_config(args.config) if args.config else Config()
-    if args.responses:
-        data = json.loads(args.responses.read_text())
-        if not isinstance(data, dict):
-            raise ValueError("Expected a JSON object of recorded responses")
-        runner = Simulation(data)
-    else:
-        from .agents import LocalAgents
-
-        runner = LocalAgents()
-    return asyncio.run(Lab(journal, runner, question, config, args.strategy).run())
+    # Check the key before anything costs money.
+    key = env.secret(metaculus.KEY) if args.publish else env.lookup(metaculus.KEY)
+    post = await metaculus.fetch(number, key, transport=METACULUS_TRANSPORT)
+    target = metaculus.to_target(post, now())
+    return await Lab(journal, make_runner(), target.question, config, args.strategy).run()
 
 
-def main():
-    args = parser().parse_args()
+def main(argv=None):
+    args = parser().parse_args(argv)
     try:
         if args.action == "graph":
             from .strategies import build_graph
